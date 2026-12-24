@@ -99,7 +99,7 @@ pwdev login <erakisプロファイル名> <アプリID>
 **確認ポイント:**
 - `### Result` に `https://<ドメイン>.cybozu.com/k/<アプリID>/` が出て、ブラウザにレコード一覧が表示されること
 - 出力（`### Ran Playwright code` を含む）に認証値が出ていないこと。出てよいのは `http://127.0.0.1:<port>/<token>` だけ
-- `%TEMP%` に `pwdev-login-*.js` が残っていないこと
+- 別のフォルダで起動したセッションにも `pwdev -s=<session> login ...` でログインできること
 
 **エラーの確認:**
 

@@ -6,6 +6,13 @@
 バージョン番号は [Semantic Versioning](https://semver.org/lang/ja/) に従います。
 日付は npm への公開日です。
 
+## [Unreleased]
+
+### 修正
+
+- `pwdev login` が、別のフォルダで起動したセッションに対して `File access denied ... outside allowed roots` で失敗するのを直した
+- `pwdev login` が、`@playwright/cli` 0.1.8 で `fetch is not defined` になって失敗するのを直した
+
 ## [0.2.0] - 2026-10-27
 
 ### 追加

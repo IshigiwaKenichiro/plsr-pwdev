@@ -69,9 +69,10 @@ Node.js の `child_process.spawn` は Windows の `.cmd` ファイルを直接�
 ### login コマンドの決まりごと
 
 - **認証値を出力・ファイル・コマンドライン引数に出さない。** `run-code` は実行したコードを出力に表示するので、値をコードに埋め込まない。
-  一度だけ応答する localhost サーバーを立て、run-code のコードが `fetch` で受け取る（run-code の vm には `fetch` はあるが、`require` / `process` は無い）
+  一度だけ応答する localhost サーバーを立て、run-code のコードが `page.context().request.get()` で受け取る（run-code の vm には `require` / `process` が無い。`fetch` も `@playwright/cli` 0.1.8 には無い）
 - **ヘッダーは `route('<origin>/**')` で付ける。** `setExtraHTTPHeaders` は外部の CDN などにも送られる
-- **run-code のコードは `--filename` で渡す。** cross-spawn は `.cmd` を cmd.exe 経由で起動するので、複数行のコードは引数だと1行目で切れる
+- **run-code のコードは1行にして引数で渡す。** cross-spawn は `.cmd` を cmd.exe 経由で起動するので、複数行だと1行目で切れる。`--filename` は、セッションを起動したフォルダの外のファイルだと `outside allowed roots` で拒否される
+- **開くページやドメインもサーバーから受け取る。** URL の `&` や `%` を cmd.exe に通さないため
 - **erakis は依存に入れない。** カレントディレクトリ → グローバル → npx キャッシュの順に `erakis/profile` を探す
 - **password は最後に触る。** erakis のプロファイルの password は資格情報ストアから遅延で読まれるので、引数の確認を済ませてから読む
 
