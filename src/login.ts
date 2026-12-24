@@ -24,6 +24,13 @@ interface ErakisProfileModule {
 
 type AuthHeaders = Record<string, string>;
 
+/** run-code の中のコードが localhost サーバーから受け取る値 */
+interface LoginPayload {
+  headers: AuthHeaders;
+  origin: string;
+  targetUrl: string;
+}
+
 const USAGE = '使い方: pwdev login <erakisプロファイル名> [アプリID または URL]';
 
 /** npm のグローバルインストール先。Windows と Unix 系で node 本体からの位置が違う */
@@ -90,18 +97,18 @@ function resolveTargetUrl(origin: string, target: string | undefined): string | 
 }
 
 /**
- * 認証ヘッダーを一度だけ返す localhost サーバーを立てる。
+ * 認証ヘッダーと開くページを一度だけ返す localhost サーバーを立てる。
  * run-code は実行したコードを出力に表示するので、値をコードに埋め込まず、実行中のコードから取りに来させる。
  * そのコードはページ内ではなく playwright-cli のプロセスで動くので、https のページから http へ取りに行く制限は受けない。
  */
-async function serveOnce(headers: AuthHeaders): Promise<{ url: string; close: () => void }> {
+async function serveOnce(payload: LoginPayload): Promise<{ url: string; close: () => void }> {
   const token = crypto.randomBytes(TOKEN_BYTES).toString('hex');
   const server = http.createServer((req, res) => {
     if (req.url !== `/${token}`) {
       res.writeHead(404).end();
       return;
     }
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(headers));
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     server.close();
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -110,17 +117,23 @@ async function serveOnce(headers: AuthHeaders): Promise<{ url: string; close: ()
   return { url: `http://127.0.0.1:${port}/${token}`, close: () => server.close() };
 }
 
-/** run-code に渡すコード。認証値は含めない */
-function buildRunCode(authUrl: string, origin: string, targetUrl: string): string {
-  // setExtraHTTPHeaders だと外部の CDN などにも送られるので、route でドメインを絞る
-  return `async page => {
-  const res = await fetch(${JSON.stringify(authUrl)});
-  const auth = await res.json();
-  await page.context().route(${JSON.stringify(`${origin}/**`)}, route =>
-    route.continue({ headers: { ...route.request().headers(), ...auth } }));
-  await page.goto(${JSON.stringify(targetUrl)});
-  return page.url();
-}`;
+/**
+ * run-code に渡すコード。認証値は含めない。
+ * - 1行で書く: pwdev は cmd.exe 経由で playwright-cli を呼ぶため、複数行だと1行目で切れる
+ * - --filename は使わない: セッションを起動したフォルダの外のファイルは playwright-cli が読まない
+ * - fetch は使わない: run-code の中に fetch が無い @playwright/cli がある（0.1.8 で確認）
+ * - setExtraHTTPHeaders は使わない: 外部の CDN などにも送られるので、route でドメインを絞る
+ */
+function buildRunCode(payloadUrl: string): string {
+  return [
+    'async page => {',
+    `const res = await page.context().request.get('${payloadUrl}');`,
+    'const { headers, origin, targetUrl } = await res.json();',
+    "await page.context().route(origin + '/**', route => route.continue({ headers: { ...route.request().headers(), ...headers } }));",
+    'await page.goto(targetUrl);',
+    'return page.url();',
+    '}',
+  ].join(' ');
 }
 
 /**
@@ -163,15 +176,10 @@ export async function runLogin(globalArgs: string[], args: string[]): Promise<nu
     return 1;
   }
 
-  const server = await serveOnce(buildAuthHeaders(profile));
-  // pwdev は cmd.exe 経由で playwright-cli を呼ぶため、複数行のコードは引数だと1行目で切れる
-  const codeFile = path.join(os.tmpdir(), `pwdev-login-${crypto.randomBytes(TOKEN_BYTES).toString('hex')}.js`);
-  fs.writeFileSync(codeFile, buildRunCode(server.url, origin, targetUrl), 'utf8');
-
+  const server = await serveOnce({ headers: buildAuthHeaders(profile), origin, targetUrl });
   try {
-    return await runPlaywrightCli([...globalArgs, 'run-code', `--filename=${codeFile}`]);
+    return await runPlaywrightCli([...globalArgs, 'run-code', buildRunCode(server.url)]);
   } finally {
     server.close();
-    fs.rmSync(codeFile, { force: true });
   }
 }
